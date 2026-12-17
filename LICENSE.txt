@@ -1,0 +1,5 @@
+Copyright (c) 2026 Market At Ease. All rights reserved.
+
+The Market At Ease Desktop Agent is provided for inspection and evaluation. You may run the unmodified technical preview for personal evaluation and internal testing. No permission is granted to redistribute, resell, sublicense, or commercially exploit the source code or binaries without the copyright holder's written permission.
+
+The software is provided as-is. Third-party operating system APIs and separately installed applications are governed by their respective terms. No Freefall source or binaries are included.

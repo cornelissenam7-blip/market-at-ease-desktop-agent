@@ -1,0 +1,18 @@
+/dist/
+*.user
+*.suo
+*.log
+/tests/duplicate-fixture/
+/tests/speech-fixture/
+/dist-next/
+
+# Local per-user indexes, settings, and recordings
+folder-index*.txt
+folder-index*.tmp
+folder-roots.txt
+*.wav
+/tests/file-search-fixture/
+portable/node_modules/
+/dist-pdf-test/
+!portable/test-audio/nl-file-search.wav
+!portable/test-audio/en-file-search.wav

@@ -1,0 +1,10 @@
+{
+  "name": "market-at-ease-portable",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.19.0" },
+  "scripts": { "start": "node server.mjs", "test": "node test.mjs" },
+  "dependencies": { "pdfjs-dist": "5.6.205" },
+  "optionalDependencies": { "@napi-rs/canvas": "0.1.100" }
+}

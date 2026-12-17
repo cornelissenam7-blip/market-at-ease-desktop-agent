@@ -1,0 +1,47 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Market At Ease</title>
+<style>
+:root{color-scheme:dark;font:15px system-ui,sans-serif;background:#121b2a;color:#e8effa}body{max-width:980px;margin:auto;padding:28px}h1{font-size:32px;margin:0 0 20px}section{background:#1c2839;border:1px solid #34465e;padding:18px;margin:14px 0;border-radius:8px}label{display:block;margin:12px 0 5px}input,textarea,select{font:inherit;background:#111a29;color:#e8effa;border:1px solid #51637b;border-radius:4px;padding:10px;box-sizing:border-box;width:100%}button{font:inherit;padding:10px 15px;margin:8px 6px 0 0;border:0;background:#31445c;border-radius:4px;color:white;cursor:pointer}button.primary{background:#008c7b}button:disabled{opacity:.5;cursor:default}textarea{resize:vertical;min-height:90px}#results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere}.row{display:flex;gap:12px;align-items:end}.row>*{flex:1}.muted{color:#bdd0e5}#status{color:#6ce1b8;min-height:24px}details summary{cursor:pointer;font-weight:600}
+</style>
+<h1>Market At Ease</h1>
+<section><label for="command">Opdracht (Nederlands of Engels)</label><textarea id="command" placeholder="Zoek bestand offerte"></textarea><div class="row"><div><label for="language">Spraaktaal</label><select id="language"><option value="nl">Nederlands</option><option value="en">English</option></select></div><div><label><input style="width:auto" id="auto" type="checkbox" checked> Automatisch uitvoeren</label></div></div>
+<button class="primary" id="run">Uitvoeren</button><button id="mic">Microfoon</button><button id="stop">Stop zoeken</button><p id="status" role="status">Gereed</p>
+<div class="muted"><button data-example="open map Documenten">Map openen</button><button data-example="zoek bestand offerte">Naam zoeken</button><button data-example="zoek bestanden met inhoud keukenrenovatie">Inhoud zoeken</button></div></section>
+<section><h2>Zoekresultaten</h2><div id="results">Geef een opdracht.</div></section>
+<section><details id="configuration"><summary>Jouw lokale zoekmappen en spraakinstellingen</summary><label for="roots">Mappen (één volledig pad per regel)</label><textarea id="roots"></textarea><button id="home">Mijn thuismap toevoegen</button><label for="bin">Whisper-programma (optioneel volledig pad)</label><input id="bin" placeholder="whisper-cli"><label for="model">Lokaal Whisper-model (.bin)</label><input id="model"><button class="primary" id="save">Instellingen opslaan</button><p class="muted">De mappen, zoekopdrachten en opnamen blijven op deze computer. De opname wordt lokaal verwerkt.</p></details></section>
+<script>
+const key="__SESSION_KEY__";const $=id=>document.getElementById(id);let home="",audioContext,source,processor,stream,frames=[],recording=false,voiceFrames=0,silenceFrames=0;
+async function call(url,body,headers={}){
+ const options={headers:{"x-mae-session":key,...headers}};
+ if(body!==undefined){options.method="POST";options.body=body instanceof Blob?body:JSON.stringify(body);}
+ const response=await fetch(url,options),data=await response.json();if(!response.ok)throw Error(data.error);return data;
+}
+function status(value){$("status").textContent=value;}
+async function load(){try{const cfg=await call("/settings");home=cfg.home;$("roots").value=cfg.roots.join("\n");$("bin").value=cfg.whisperBin||"";$("model").value=cfg.whisperModel||"";if(!cfg.roots.length)$("configuration").open=true;}catch(error){status(error.message);}}
+async function execute(){
+ $("run").disabled=true;$("results").textContent="";status("Zoeken...");
+ try{const result=await call("/search",{command:$("command").value});status(result.results.length+" gevonden, "+result.examined+" bekeken"+(result.limited?". Maximaal 200 resultaten.":""));
+ for(const [index,item] of result.results.entries()){const button=document.createElement("button");button.textContent=item.path;button.addEventListener("click",()=>call("/open",{index}).catch(error=>status(error.message)));$("results").append(button);}
+ if(!result.results.length)$("results").textContent="Geen resultaten gevonden.";
+ }catch(error){status(error.message);}finally{$("run").disabled=false;}
+}
+$("run").onclick=execute;$("stop").onclick=()=>call("/stop",{}).catch(error=>status(error.message));
+document.querySelectorAll("[data-example]").forEach(button=>button.onclick=()=>{$("command").value=button.dataset.example;$("command").focus();});
+$("home").onclick=()=>{$("roots").value+=($("roots").value?"\n":"")+home;};
+$("save").onclick=async()=>{try{await call("/settings",{roots:$("roots").value.split(/\r?\n/).filter(Boolean),whisperBin:$("bin").value,whisperModel:$("model").value});status("Instellingen lokaal opgeslagen.");}catch(error){status(error.message);}};
+function wavData(samples,rate){
+ const length=Math.floor(samples.length*16000/rate),buffer=new ArrayBuffer(44+length*2),view=new DataView(buffer);
+ function word(offset,value){for(let i=0;i<value.length;i++)view.setUint8(offset+i,value.charCodeAt(i));}
+ word(0,"RIFF");view.setUint32(4,36+length*2,true);word(8,"WAVE");word(12,"fmt ");view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,16000,true);view.setUint32(28,32000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);word(36,"data");view.setUint32(40,length*2,true);
+ for(let i=0;i<length;i++){const start=Math.floor(i*rate/16000),end=Math.max(start+1,Math.floor((i+1)*rate/16000));let sum=0;for(let j=start;j<end;j++)sum+=samples[j]||0;view.setInt16(44+i*2,Math.max(-1,Math.min(1,sum/(end-start)))*32767,true);}
+ return new Blob([buffer],{type:"audio/wav"});
+}
+async function finish(){
+ if(!recording)return;recording=false;const rate=audioContext.sampleRate;processor.disconnect();source.disconnect();stream.getTracks().forEach(track=>track.stop());await audioContext.close();$("mic").textContent="Microfoon";$("mic").disabled=true;status("Spraak verwerken...");
+ try{const samples=Float32Array.from(frames.flatMap(frame=>Array.from(frame)));const reply=await call("/voice",wavData(samples,rate),{"x-language":$("language").value});$("command").value=reply.text;status("Herkende tekst: "+reply.text);if($("auto").checked&&reply.text)await execute();}catch(error){status(error.message);}finally{$("mic").disabled=false;frames=[];}
+}
+$("mic").onclick=async()=>{
+ if(recording){await finish();return;}
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});audioContext=new AudioContext();source=audioContext.createMediaStreamSource(stream);processor=audioContext.createScriptProcessor(4096,1,1);frames=[];voiceFrames=0;silenceFrames=0;recording=true;processor.onaudioprocess=event=>{if(!recording)return;const data=event.inputBuffer.getChannelData(0);frames.push(new Float32Array(data));let rms=Math.sqrt(data.reduce((a,b)=>a+b*b,0)/data.length);if(rms>.008){voiceFrames++;silenceFrames=0;}else if(voiceFrames>=3)silenceFrames++;if(silenceFrames*4096/audioContext.sampleRate>2||frames.length*4096/audioContext.sampleRate>45)finish();};source.connect(processor);processor.connect(audioContext.destination);$("mic").textContent="Opname afronden";status("Luisteren...");}
+ catch(error){status(error.message);}
+};load();
+</script></html>

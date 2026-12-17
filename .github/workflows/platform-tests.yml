@@ -1,0 +1,42 @@
+name: Desktop platform tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+  pull_request:
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: portable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - name: Linux OCR language packs
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-eng tesseract-ocr-nld unzip fonts-dejavu-core
+      - name: Portable file and PDF tests
+        run: node test.mjs
+      - name: Local service integration
+        run: node test-platform.mjs
+      - name: Scanned PDF OCR
+        if: runner.os != 'Windows'
+        env:
+          MAE_OCR_DEBUG: "1"
+        run: node test.mjs --ocr
+      - name: Native Windows build and checks
+        if: runner.os == 'Windows'
+        working-directory: .
+        shell: pwsh
+        run: |
+          ./build.ps1
+          $test = Start-Process -FilePath (Resolve-Path 'dist/Market At Ease Desktop Agent.exe') -ArgumentList '--self-test' -Wait -PassThru -WindowStyle Hidden
+          exit $test.ExitCode

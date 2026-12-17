@@ -1,0 +1,42 @@
+name: macOS compatibility
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: Mac processor family
+        type: choice
+        required: true
+        default: macos-15-intel
+        options:
+          - macos-15-intel
+          - macos-15
+jobs:
+  macos:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install local PDF and OCR dependencies
+        working-directory: portable
+        run: npm install
+      - name: File and OCR tests
+        working-directory: portable
+        env:
+          MAE_OCR_DEBUG: '1'
+        run: node test.mjs --ocr && node test-platform.mjs
+      - name: Build local Whisper and get test model
+        shell: bash
+        run: |
+          git clone --depth 1 --branch b5907 https://github.com/ggml-org/whisper.cpp.git "$RUNNER_TEMP/whisper"
+          cmake -S "$RUNNER_TEMP/whisper" -B "$RUNNER_TEMP/whisper/build" -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=OFF -DWHISPER_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/whisper/build" --config Release --target whisper-cli --parallel 3
+          echo "MAE_WHISPER_BIN=$RUNNER_TEMP/whisper/build/bin/whisper-cli" >> "$GITHUB_ENV"
+          curl --fail --location --retry 2 "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin" -o "$RUNNER_TEMP/ggml-large-v3-turbo-q5_0.bin"
+          shasum -a 1 "$RUNNER_TEMP/ggml-large-v3-turbo-q5_0.bin" | grep -q '^e050f7970618a659205450ad97eb95a18d69c9ee'
+          echo "MAE_WHISPER_MODEL=$RUNNER_TEMP/ggml-large-v3-turbo-q5_0.bin" >> "$GITHUB_ENV"
+      - name: Dutch and English spoken search
+        working-directory: portable
+        run: node test-voice.mjs
